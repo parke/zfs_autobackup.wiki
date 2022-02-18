@@ -167,9 +167,15 @@ Run the script on the backup server and pull the data from the server specified 
   #### All operations completed successfully
 ```
 
-Note that this is called a "pull" backup: The backup server pulls the backup from the server. This is usually the preferred way.
+Note that this is called a "pull" backup: The backup machine pulls the backup from the source machine. This is usually the preferred way.
 
-Its also possible to let a server push its backup to the backup-server. However this has security implications. In that case you would setup the SSH keys the other way around and use the --ssh-target parameter on the server.
+Its also possible to let a source machine push its backup to the target machine. There are security implications to both approaches, as follows:
+
+With a pull backup, the target machine will have root access to the source machine.
+
+With a push backup, the source machine will have root access to the target machine.
+
+If you wish to do a push backup, then you would setup the SSH keys the other way around and use the `--ssh-target` parameter on the source machine.
 
 ### Automatic backups
 
@@ -183,7 +189,7 @@ Or just create a script and run it manually when you need it.
 
 ### Monitoring
 
-Dont forget to monitor the results of your backups, look at [Monitoring](Monitoring) for more info.
+Don't forget to monitor the results of your backups, look at [Monitoring](Monitoring) for more info.
 
 ### Splitting up snapshot and backup job
 
@@ -193,7 +199,7 @@ In this case you would run this every day:
 
 > zfs-autobackup -v --ssh-source pve01 offsite1 data/backup/pve01 --no-send
 
-And this in the weekends:
+And this on weekend days:
 
 > zfs-autobackup -v --ssh-source pve01 offsite1 data/backup/pve01
 
