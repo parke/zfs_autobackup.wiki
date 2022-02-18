@@ -4,7 +4,11 @@ Look at the [README.md](../blob/master/README.md) for the introduction.
 
 ## Installation
 
-You only need to install zfs-autobackup on the side that initiates the backup. The other side doesn't need any extra configration.
+zfs-autobackup creates snapshots on a "source" macine and replicates the snapshots to a "target" machine via SSH.
+
+You may install zfs-autobackup on either the source machine or the target computer.
+
+In other words, either: the target may pull snapshots from the source, or the source may push snapshots to the target.  zfs-autobackup only needs to be install on one side of the pair, and which side is up to you.
 
 ### Using pip
 
@@ -28,15 +32,15 @@ On older servers you might have to use easy_install
 
 ## Example
 
-In this example we're going to backup a machine called `pve01` to a machine called `backup`.
+In this example, a machine called `backup` is going to create and pull backup snapshots from a machine called `pve01`.
 
 ### Setup SSH login
 
-zfs-autobackup needs passwordless login via ssh. This means generating an ssh key and copying it to the remote server.
+As zfs-autobackup will perform numerous remote commands via ssh, we strongly recommend setting up passwordless login via ssh. This means generating an ssh key on `backup` and copying the public ssh key to the remote server (`pve01`).
 
 #### Generate SSH key on `backup`
 
-On the backup-server that runs zfs-autobackup you need to create an SSH key. You only need to do this once.
+Create an SSH key on the backup-server that runs zfs-autobackup. You only need to do this once.
 
 Use the `ssh-keygen` command and leave the passphrase empty:
 
@@ -70,7 +74,9 @@ This allows the backup-server to login to `pve01` as root without password.
 
 ### Select filesystems to backup
 
-Its important to choose a unique and consistent backup name. In this case we name our backup: `offsite1`.
+Next, we specify the filesystems we want to snapshot and replicate by assigning a unique group name to those filesystems.
+
+Its important to choose a unique and consistent backup name. In this example, we assign the name `offsite1` to the filesystems we want to backup.
 
 On the source zfs system set the ```autobackup:offsite1``` zfs property to true:
 
