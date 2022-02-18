@@ -1,0 +1,329 @@
+Look at the [README.md](../blob/master/README.md) for the introduction.
+
+# Getting started
+
+## Installation
+
+You only need to install zfs-autobackup on the side that initiates the backup. The other side doesn't need any extra configration.
+
+### Using pip
+
+The recommended way on most servers is to use [pip](https://pypi.org/project/zfs-autobackup/):
+
+```console
+[root@server ~]# pip install --upgrade zfs-autobackup
+```
+
+This can also be used to upgrade zfs-autobackup to the newest stable version.
+
+To install the latest beta version add the `--pre` option.
+
+### Using easy_install
+
+On older servers you might have to use easy_install
+
+```console
+[root@server ~]# easy_install zfs-autobackup
+```
+
+## Example
+
+In this example we're going to backup a machine called `pve01` to a machine called `backup`.
+
+### Setup SSH login
+
+zfs-autobackup needs passwordless login via ssh. This means generating an ssh key and copying it to the remote server.
+
+#### Generate SSH key on `backup`
+
+On the backup-server that runs zfs-autobackup you need to create an SSH key. You only need to do this once.
+
+Use the `ssh-keygen` command and leave the passphrase empty:
+
+```console
+root@backup:~# ssh-keygen
+Generating public/private rsa key pair.
+Enter file in which to save the key (/root/.ssh/id_rsa):
+Enter passphrase (empty for no passphrase):
+Enter same passphrase again:
+...
+root@backup:~#
+```
+
+#### Copy SSH key to `pve01`
+
+Now you need to copy the public part of the key to `pve01`
+
+The `ssh-copy-id` command is a handy tool to automate this. It will just ask for your password.
+
+```console
+root@backup:~# ssh-copy-id root@pve01
+/usr/bin/ssh-copy-id: INFO: Source of key(s) to be installed: "/root/.ssh/id_rsa.pub"
+/usr/bin/ssh-copy-id: INFO: attempting to log in with the new key(s), to filter out any that are already installed
+Password:
+
+Number of key(s) added: 1
+
+root@backup:~#
+```
+This allows the backup-server to login to `pve01` as root without password.
+
+### Select filesystems to backup
+
+Its important to choose a unique and consistent backup name. In this case we name our backup: `offsite1`.
+
+On the source zfs system set the ```autobackup:offsite1``` zfs property to true:
+
+```console
+[root@pve01 ~]# zfs set autobackup:offsite1=true rpool
+[root@pve01 ~]# zfs get -t filesystem,volume autobackup:offsite1
+NAME                      PROPERTY             VALUE                SOURCE
+rpool                     autobackup:offsite1  true                 local
+rpool/ROOT                autobackup:offsite1  true                 inherited from rpool
+rpool/ROOT/pve-1          autobackup:offsite1  true                 inherited from rpool
+rpool/data                autobackup:offsite1  true                 inherited from rpool
+rpool/data/vm-100-disk-0  autobackup:offsite1  true                 inherited from rpool
+rpool/data/vm-101-disk-0  autobackup:offsite1  true                 inherited from rpool
+rpool/tmp                 autobackup:offsite1  true                 inherited from rpool
+```
+
+ZFS properties are ```inherited``` by child datasets. Since we've set the property on the highest dataset, we're essentially backupping the whole pool.
+
+Because we don't want to backup everything, we can exclude certain filesystem by setting the property to false:
+
+```console
+[root@pve01 ~]# zfs set autobackup:offsite1=false rpool/tmp
+[root@pve01 ~]# zfs get -t filesystem,volume autobackup:offsite1
+NAME                      PROPERTY             VALUE                SOURCE
+rpool                     autobackup:offsite1  true                 local
+rpool/ROOT                autobackup:offsite1  true                 inherited from rpool
+rpool/ROOT/pve-1          autobackup:offsite1  true                 inherited from rpool
+rpool/data                autobackup:offsite1  true                 inherited from rpool
+rpool/data/vm-100-disk-0  autobackup:offsite1  true                 inherited from rpool
+rpool/data/vm-101-disk-0  autobackup:offsite1  true                 inherited from rpool
+rpool/tmp                 autobackup:offsite1  false                local
+```
+
+The autobackup-property can have 3 values:
+ * ```true```: Backup the dataset and all its children 
+ * ```false```: Dont backup the dataset and all its children. (used to exclude certain datasets)
+ * ```child```: Only backup the children off the dataset, not the dataset itself.
+
+(Only use the zfs-command to set these properties, not the zpool command.)
+
+### Running zfs-autobackup
+
+Run the script on the backup server and pull the data from the server specified by --ssh-source.
+
+```console
+[root@backup ~]# zfs-autobackup -v --ssh-source pve01 offsite1 data/backup/pve01
+  zfs-autobackup v3.1.1 - (c)2021 E.H.Eefting (edwin@datux.nl)
+  
+  Selecting dataset property : autobackup:offsite1
+  Snapshot format            : offsite1-%Y%m%d%H%M%S
+  Hold name                  : zfs_autobackup:offsite1
+  
+  #### Source settings
+  [Source] Datasets on: pve01
+  [Source] Keep the last 10 snapshots.
+  [Source] Keep every 1 day, delete after 1 week.
+  [Source] Keep every 1 week, delete after 1 month.
+  [Source] Keep every 1 month, delete after 1 year.
+  
+  #### Selecting
+  [Source] rpool: Selected
+  [Source] rpool/ROOT: Selected
+  [Source] rpool/ROOT/pve-1: Selected
+  [Source] rpool/data: Selected
+  [Source] rpool/data/vm-100-disk-0: Selected
+  [Source] rpool/data/vm-101-disk-0: Selected
+  [Source] rpool/tmp: Excluded
+  
+  #### Snapshotting
+  [Source] Creating snapshots offsite1-20220107131107 in pool rpool
+  
+  #### Target settings
+  [Target] Datasets are local
+  [Target] Keep the last 10 snapshots.
+  [Target] Keep every 1 day, delete after 1 week.
+  [Target] Keep every 1 week, delete after 1 month.
+  [Target] Keep every 1 month, delete after 1 year.
+  [Target] Receive datasets under: data/backup/pve01
+  
+  #### Synchronising
+  [Target] data/backup/pve01/rpool@offsite1-20220107131107: receiving full
+  [Target] data/backup/pve01/rpool/ROOT@offsite1-20220107131107: receiving full
+  [Target] data/backup/pve01/rpool/ROOT/pve-1@offsite1-20220107131107: receiving full
+  [Target] data/backup/pve01/rpool/data@offsite1-20220107131107: receiving full
+  [Target] data/backup/pve01/rpool/data/vm-100-disk-0@offsite1-20220107131107: receiving full
+  [Target] data/backup/pve01/rpool/data/vm-101-disk-0@offsite1-20220107131107: receiving full
+  
+  #### All operations completed successfully
+```
+
+Note that this is called a "pull" backup: The backup server pulls the backup from the server. This is usually the preferred way.
+
+Its also possible to let a server push its backup to the backup-server. However this has security implications. In that case you would setup the SSH keys the other way around and use the --ssh-target parameter on the server.
+
+### Automatic backups
+
+Now every time you run the command, zfs-autobackup will create a new snapshot and replicate your data.
+
+Older snapshots will eventually be deleted, depending on the `--keep-source` and `--keep-target` settings. The defaults are shown above under the 'Settings summary'. Look at [Thinner](Thinner) for more info.
+
+Once you've got the correct settings for your situation, you can just store the command in a cronjob.
+
+Or just create a script and run it manually when you need it.
+
+### Monitoring
+
+Dont forget to monitor the results of your backups, look at [Monitoring](Monitoring) for more info.
+
+### Splitting up snapshot and backup job
+
+You might want to make snapshots during the week, and only transfer data during the weekends.
+
+In this case you would run this every day: 
+
+> zfs-autobackup -v --ssh-source pve01 offsite1 data/backup/pve01 --no-send
+
+And this in the weekends:
+
+> zfs-autobackup -v --ssh-source pve01 offsite1 data/backup/pve01
+
+## Use as snapshot tool
+
+You can use zfs-autobackup as a standalone snapshot tool.
+
+Just dont specify the target-path:
+
+> zfs-autobackup -v --ssh-source pve01 offsite1
+
+Only use this if you dont want to make any backup at all or if a target isn't reachable during the snapshotting phase.
+
+### Specifying ssh port or options
+
+The correct way to do this is by creating ~/.ssh/config:
+
+```console
+Host smartos04
+    Hostname 1.2.3.4
+    Port 1234
+    user root
+```
+
+This way you can just specify "smartos04" as host.
+
+Look in man ssh_config for many more options.
+
+## Tips
+
+* Use ```--debug``` if something goes wrong and you want to see the commands that are executed. This will also stop at the first error.
+* You can split up the snapshotting and sending tasks by creating two cronjobs. Create a separate snapshotter-cronjob by just omitting target-path.
+* Set the ```readonly``` property of the target filesystem to ```on```. This prevents changes on the target side. (Normally, if there are changes the next backup will fail and will require a zfs rollback.) Note that readonly means you cant change the CONTENTS of the dataset directly. Its still possible to receive new datasets and manipulate properties etc.
+* Use ```--clear-refreservation``` to save space on your backup server.
+* Use ```--clear-mountpoint``` to prevent the target server from mounting the backupped filesystem in the wrong place during a reboot.
+
+## Restore example
+
+Restoring can be done with simple zfs commands. For example, use this to restore a specific SmartOS disk image to a temporary restore location:
+
+```console
+root@fs1:/home/psy#  zfs send fs1/zones/backup/zfsbackups/smartos01.server.com/zones/a3abd6c8-24c6-4125-9e35-192e2eca5908-disk0@smartos01_fs1-20160110000003 | ssh root@2.2.2.2 "zfs recv zones/restore"
+```
+
+After that you can rename the disk image from the temporary location to the location of a new SmartOS machine you've created.
+
+## More information
+
+* [Introduction (README.md)](../blob/master/README.md)
+* [Performance tips (recommended)](Performance)
+* [Common problems and errors](Problems)
+* [Thinning out obsolete snapshots](Thinner)
+* [Handling ZFS encryption](Encryption)
+* [Transfer buffering, compression and rate limiting.](Piping)
+* [Custom Pre- and post-snapshot commands](PrePost)
+* [Monitoring](Monitoring)
+* [Proxmox Example](Example%20Proxmox.md)
+ 
+## Usage
+
+```console
+usage: zfs-autobackup [-h] [--ssh-config CONFIG-FILE] [--ssh-source USER@HOST] [--ssh-target USER@HOST] [--keep-source SCHEDULE] [--keep-target SCHEDULE] [--pre-snapshot-cmd COMMAND]
+                      [--post-snapshot-cmd COMMAND] [--other-snapshots] [--no-snapshot] [--no-send] [--no-thinning] [--no-holds] [--min-change BYTES] [--allow-empty] [--exclude-unchanged] [--exclude-received]
+                      [--strip-path N] [--clear-refreservation] [--clear-mountpoint] [--filter-properties PROPERTY,...] [--set-properties PROPERTY=VALUE,...] [--rollback] [--destroy-incompatible]
+                      [--destroy-missing SCHEDULE] [--ignore-transfer-errors] [--decrypt] [--encrypt] [--zfs-compressed] [--test] [--verbose] [--debug] [--debug-output] [--progress] [--send-pipe COMMAND]
+                      [--recv-pipe COMMAND] [--compress [TYPE]] [--rate DATARATE] [--buffer SIZE] [--snapshot-format FORMAT] [--property-format FORMAT] [--hold-format FORMAT] [--version]
+                      [BACKUP-NAME] [TARGET-PATH]
+
+zfs-autobackup v3.1.1 - (c)2021 E.H.Eefting (edwin@datux.nl)
+
+positional arguments:
+  BACKUP-NAME           Name of the backup (you should set the zfs property "autobackup:backup-name" to true on filesystems you want to backup
+  TARGET-PATH           Target ZFS filesystem (optional: if not specified, zfs-autobackup will only operate as snapshot-tool on source)
+
+optional arguments:
+  -h, --help            show this help message and exit
+  --ssh-config CONFIG-FILE
+                        Custom ssh client config
+  --ssh-source USER@HOST
+                        Source host to get backup from.
+  --ssh-target USER@HOST
+                        Target host to push backup to.
+  --keep-source SCHEDULE
+                        Thinning schedule for old source snapshots. Default: 10,1d1w,1w1m,1m1y
+  --keep-target SCHEDULE
+                        Thinning schedule for old target snapshots. Default: 10,1d1w,1w1m,1m1y
+  --pre-snapshot-cmd COMMAND
+                        Run COMMAND before snapshotting (can be used multiple times.
+  --post-snapshot-cmd COMMAND
+                        Run COMMAND after snapshotting (can be used multiple times.
+  --other-snapshots     Send over other snapshots as well, not just the ones created by this tool.
+  --no-snapshot         Don't create new snapshots (useful for finishing uncompleted backups, or cleanups)
+  --no-send             Don't send snapshots (useful for cleanups, or if you want a serperate send-cronjob)
+  --no-thinning         Do not destroy any snapshots.
+  --no-holds            Don't hold snapshots. (Faster. Allows you to destroy common snapshot.)
+  --min-change BYTES    Number of bytes written after which we consider a dataset changed (default 1)
+  --allow-empty         If nothing has changed, still create empty snapshots. (same as --min-change=0)
+  --exclude-unchanged   Exclude datasets that have no changes since any last snapshot. (Useful in combination with proxmox HA replication)
+  --exclude-received    Exclude datasets that have the origin of their autobackup: property as "received". This can avoid recursive replication between two backup partners.
+  --strip-path N        Number of directories to strip from target path (use 1 when cloning zones between 2 SmartOS machines)
+  --clear-refreservation
+                        Filter "refreservation" property. (recommended, safes space. same as --filter-properties refreservation)
+  --clear-mountpoint    Set property canmount=noauto for new datasets. (recommended, prevents mount conflicts. same as --set-properties canmount=noauto)
+  --filter-properties PROPERTY,...
+                        List of properties to "filter" when receiving filesystems. (you can still restore them with zfs inherit -S)
+  --set-properties PROPERTY=VALUE,...
+                        List of propererties to override when receiving filesystems. (you can still restore them with zfs inherit -S)
+  --rollback            Rollback changes to the latest target snapshot before starting. (normally you can prevent changes by setting the readonly property on the target_path to on)
+  --destroy-incompatible
+                        Destroy incompatible snapshots on target. Use with care! (implies --rollback)
+  --destroy-missing SCHEDULE
+                        Destroy datasets on target that are missing on the source. Specify the time since the last snapshot, e.g: --destroy-missing 30d
+  --ignore-transfer-errors
+                        Ignore transfer errors (still checks if received filesystem exists. useful for acltype errors)
+  --decrypt             Decrypt data before sending it over.
+  --encrypt             Encrypt data after receiving it.
+  --zfs-compressed      Transfer blocks that already have zfs-compression as-is.
+  --test, --dry-run, -n
+                        Dry run, dont change anything, just show what would be done (still does all read-only operations)
+  --verbose, -v         verbose output
+  --debug, -d           Show zfs commands that are executed, stops after an exception.
+  --debug-output        Show zfs commands and their output/exit codes. (noisy)
+  --progress            show zfs progress output. Enabled automaticly on ttys. (use --no-progress to disable)
+  --send-pipe COMMAND   pipe zfs send output through COMMAND (can be used multiple times)
+  --recv-pipe COMMAND   pipe zfs recv input through COMMAND (can be used multiple times)
+  --compress [TYPE]     Use compression during transfer, defaults to zstd-fast if TYPE is not specified. (gzip, pigz-fast, pigz-slow, zstd-fast, zstd-slow, zstd-adapt, xz, lzo, lz4)
+  --rate DATARATE       Limit data transfer rate (e.g. 128K. requires mbuffer.)
+  --buffer SIZE         Add zfs send and recv buffers to smooth out IO bursts. (e.g. 128M. requires mbuffer)
+  --snapshot-format FORMAT
+                        Snapshot naming format. Default: {}-%Y%m%d%H%M%S
+  --property-format FORMAT
+                        Select property naming format. Default: autobackup:{}
+  --hold-format FORMAT  Hold naming format. Default: zfs_autobackup:{}
+  --version             Show version.
+
+Full manual at: https://github.com/psy0rz/zfs_autobackup
+```
+
+
